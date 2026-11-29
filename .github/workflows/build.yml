@@ -12,6 +12,8 @@ permissions:
 jobs:
   build:
     name: Compile styles
+    outputs:
+      styles_test_result: ${{ steps.styles_test.outcome }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -19,6 +21,10 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Verify Pages publish gate
+        run: |
+          rustc --edition=2021 --test .github/workflows/tests/pages_publish_gate.rs -o "$RUNNER_TEMP/pages-publish-gate-tests"
+          "$RUNNER_TEMP/pages-publish-gate-tests"
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -27,6 +33,7 @@ jobs:
       - name: Install locked dependencies
         run: npm ci --omit=optional
       - name: Compile test styles before publishing
+        id: styles_test
         run: npm test
       - name: Build
         run: npm run build
@@ -39,7 +46,7 @@ jobs:
 
   deploy:
     name: Publish GitHub Pages
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master' && success() && needs.build.result == 'success' && needs.build.outputs.styles_test_result == 'success'
     needs: build
     runs-on: ubuntu-latest
     permissions:
