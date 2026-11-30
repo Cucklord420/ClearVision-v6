@@ -32,6 +32,10 @@ jobs:
           cache: npm
       - name: Install locked dependencies
         run: npm ci --omit=optional
+      - name: Verify npm cleanup removes stale output
+        run: |
+          rustc --edition=2021 --test .github/workflows/tests/clean_script.rs -o "$RUNNER_TEMP/clean-script-tests"
+          "$RUNNER_TEMP/clean-script-tests"
       - name: Compile test styles before publishing
         id: styles_test
         run: npm test

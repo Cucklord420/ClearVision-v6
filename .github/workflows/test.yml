@@ -11,7 +11,10 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -25,11 +28,15 @@ jobs:
           cache: npm
       - name: Install locked dependencies
         run: npm ci --omit=optional
+      - name: Verify npm cleanup removes stale output
+        run: |
+          rustc --edition=2021 --test .github/workflows/tests/clean_script.rs -o "$RUNNER_TEMP/clean-script-tests"
+          "$RUNNER_TEMP/clean-script-tests"
       - name: Compile test styles
         run: npm test
       - name: Save compiled styles
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: compiled-test-styles
+          name: compiled-test-styles-${{ matrix.os }}
           path: test/
           if-no-files-found: error

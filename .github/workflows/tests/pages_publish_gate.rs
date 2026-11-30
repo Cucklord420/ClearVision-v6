@@ -1,12 +1,13 @@
 const BUILD_WORKFLOW: &str = include_str!("../build.yml");
+const TEST_WORKFLOW: &str = include_str!("../test.yml");
 
-fn workflow_job(name: &str) -> &'static str {
-    let marker = if BUILD_WORKFLOW.contains("\r\n") {
+fn workflow_job_in(workflow: &'static str, name: &str) -> &'static str {
+    let marker = if workflow.contains("\r\n") {
         format!("\r\n  {name}:\r\n")
     } else {
         format!("\n  {name}:\n")
     };
-    let after_job = BUILD_WORKFLOW
+    let after_job = workflow
         .split_once(marker.as_str())
         .expect("build workflow must define the requested job")
         .1;
@@ -20,6 +21,10 @@ fn workflow_job(name: &str) -> &'static str {
     }
 
     after_job
+}
+
+fn workflow_job(name: &str) -> &'static str {
+    workflow_job_in(BUILD_WORKFLOW, name)
 }
 
 fn job_field<'a>(job: &'a str, name: &str) -> Option<&'a str> {
@@ -152,4 +157,40 @@ fn only_successful_master_push_with_passed_test_can_publish() {
         "success",
         "success"
     ));
+}
+
+#[test]
+fn build_runs_the_stale_output_regression_after_install_and_before_style_tests() {
+    let build = workflow_job("build");
+    let install = build
+        .find("run: npm ci --omit=optional")
+        .expect("build job must install locked npm dependencies");
+    let cleanup = build
+        .find(".github/workflows/tests/clean_script.rs")
+        .expect("build job must run the Rust cleanup regression");
+    let styles = build
+        .find("run: npm test")
+        .expect("build job must compile test styles");
+
+    assert!(install < cleanup && cleanup < styles);
+}
+
+#[test]
+fn style_tests_run_the_stale_output_regression_on_ubuntu_and_macos() {
+    let test = workflow_job_in(TEST_WORKFLOW, "test");
+
+    assert!(test.contains("runs-on: ${{ matrix.os }}"));
+    assert!(test.contains("os: [ubuntu-latest, macos-latest]"));
+    let install = test
+        .find("run: npm ci --omit=optional")
+        .expect("style tests must install locked npm dependencies");
+    let cleanup = test
+        .find(".github/workflows/tests/clean_script.rs")
+        .expect("style tests must run the Rust cleanup regression");
+    let styles = test
+        .find("run: npm test")
+        .expect("style tests must compile test styles");
+
+    assert!(install < cleanup && cleanup < styles);
+    assert!(test.contains("name: compiled-test-styles-${{ matrix.os }}"));
 }
