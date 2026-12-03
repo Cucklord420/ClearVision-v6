@@ -1,5 +1,6 @@
 const BUILD_WORKFLOW: &str = include_str!("../build.yml");
 const TEST_WORKFLOW: &str = include_str!("../test.yml");
+const FRESHNESS_SOURCE: &str = include_str!("../tools/pages_publish_freshness.rs");
 
 fn workflow_job_in(workflow: &'static str, name: &str) -> &'static str {
     let marker = if workflow.contains("\r\n") {
@@ -193,4 +194,52 @@ fn style_tests_run_the_stale_output_regression_on_ubuntu_and_macos() {
 
     assert!(install < cleanup && cleanup < styles);
     assert!(test.contains("name: compiled-test-styles-${{ matrix.os }}"));
+}
+
+#[test]
+fn pages_publish_queue_serializes_runs_without_cancelling_active_deploys() {
+    let deploy = workflow_job("deploy");
+
+    assert!(deploy.contains("group: clearvision-pages-${{ github.repository }}"));
+    assert!(deploy.lines().any(|line| line.trim() == "queue: max"));
+    assert!(deploy
+        .lines()
+        .any(|line| line.trim() == "cancel-in-progress: false"));
+    assert_eq!(job_field(deploy, "timeout-minutes"), Some("10"));
+}
+
+#[test]
+fn publish_requires_freshness_check_after_checkout_and_artifact_download() {
+    let deploy = workflow_job("deploy");
+    let checkout = deploy
+        .find("name: Checkout revision for freshness check")
+        .expect("deploy must checkout the triggering revision");
+    let download = deploy
+        .find("name: Download compiled site")
+        .expect("deploy must download the verified build artifact");
+    let freshness = deploy
+        .find(".github/workflows/tools/pages_publish_freshness.rs")
+        .expect("deploy must run the Rust freshness guard");
+    let publish = deploy
+        .find("uses: peaceiris/actions-gh-pages@")
+        .expect("deploy must retain the pinned Pages publisher");
+
+    assert!(checkout < download && download < freshness && freshness < publish);
+    assert!(deploy.contains("if: steps.freshness.outputs.current == 'true'"));
+}
+
+#[test]
+fn both_workflows_run_the_rust_freshness_guard_regressions() {
+    let command = "rustc --edition=2021 --test .github/workflows/tools/pages_publish_freshness.rs";
+
+    assert!(BUILD_WORKFLOW.contains(command));
+    assert!(TEST_WORKFLOW.contains(command));
+}
+
+#[test]
+fn freshness_guard_uses_a_direct_git_lookup_and_workflow_output() {
+    assert!(FRESHNESS_SOURCE.contains("Command::new(\"git\")"));
+    assert!(FRESHNESS_SOURCE.contains("refs/heads/master"));
+    assert!(FRESHNESS_SOURCE.contains("GIT_TERMINAL_PROMPT"));
+    assert!(FRESHNESS_SOURCE.contains("current="));
 }
