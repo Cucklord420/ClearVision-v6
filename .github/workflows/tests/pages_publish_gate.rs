@@ -1,6 +1,59 @@
 const BUILD_WORKFLOW: &str = include_str!("../build.yml");
 const TEST_WORKFLOW: &str = include_str!("../test.yml");
 const FRESHNESS_SOURCE: &str = include_str!("../tools/pages_publish_freshness.rs");
+const GITLAB_WORKFLOW: &str = include_str!("../../../.gitlab-ci.yml");
+
+fn gitlab_job(name: &str) -> &'static str {
+    let marker = format!("\n{name}:\n");
+    let job = GITLAB_WORKFLOW
+        .split_once(&marker)
+        .expect("GitLab must define the requested job")
+        .1;
+    let end = job
+        .split_inclusive('\n')
+        .scan(0, |offset, line| {
+            let start = *offset;
+            *offset += line.len();
+            Some((start, line))
+        })
+        .find(|(_, line)| !line.starts_with(' ') && !line.trim().is_empty())
+        .map_or(job.len(), |(offset, _)| offset);
+    &job[..end]
+}
+
+#[test]
+fn gitlab_pages_requires_the_default_branch_for_every_pipeline_source() {
+    let pages = gitlab_job("pages");
+    let rules = pages
+        .split_once("  rules:\n")
+        .expect("Pages must use an explicit default-branch rule")
+        .1;
+
+    assert_eq!(
+        rules.trim(),
+        "- if: '$CI_COMMIT_BRANCH && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'"
+    );
+    assert!(!pages.contains("  only:"));
+    assert!(!pages.contains("  except:"));
+}
+
+#[test]
+fn gitlab_review_pipelines_validate_styles_without_publishing() {
+    let verify = gitlab_job("verify");
+    let pages = gitlab_job("pages");
+
+    assert!(verify.contains("  stage: test\n"));
+    assert!(verify.contains("  script: &verify_commands\n    - npm test\n    - npm run build\n"));
+    assert!(pages.contains("  script: *verify_commands\n"));
+    assert!(!verify.contains("  artifacts:"));
+    assert!(verify.contains(concat!(
+        "  rules:\n",
+        "    - if: '$CI_PIPELINE_SOURCE == \"merge_request_event\"'\n",
+        "    - if: '$CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS && $CI_PIPELINE_SOURCE == \"push\"'\n",
+        "      when: never\n",
+        "    - if: '$CI_COMMIT_BRANCH && $CI_COMMIT_BRANCH != $CI_DEFAULT_BRANCH'\n"
+    )));
+}
 
 fn workflow_job_in(workflow: &'static str, name: &str) -> &'static str {
     let marker = if workflow.contains("\r\n") {
