@@ -12,24 +12,41 @@ permissions:
 jobs:
   build:
     name: Compile styles
+    outputs:
+      styles_test_result: ${{ steps.styles_test.outcome }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Checkout
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Verify Pages publish gate
+        run: |
+          rustc --edition=2021 --test .github/workflows/tests/pages_publish_gate.rs -o "$RUNNER_TEMP/pages-publish-gate-tests"
+          "$RUNNER_TEMP/pages-publish-gate-tests"
+      - name: Verify Pages publish freshness guard
+        run: |
+          rustc --edition=2021 --test .github/workflows/tools/pages_publish_freshness.rs -o "$RUNNER_TEMP/pages-publish-freshness-tests"
+          "$RUNNER_TEMP/pages-publish-freshness-tests"
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '20'
+          node-version: '24.22.3'
           cache: npm
       - name: Install locked dependencies
-        run: npm ci
+        run: npm ci --omit=optional
+      - name: Verify npm cleanup removes stale output
+        run: |
+          rustc --edition=2021 --test .github/workflows/tests/clean_script.rs -o "$RUNNER_TEMP/clean-script-tests"
+          "$RUNNER_TEMP/clean-script-tests"
+      - name: Compile test styles before publishing
+        id: styles_test
+        run: npm test
       - name: Build
         run: npm run build
       - name: Save compiled site
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: clearvision-site
           path: public/
@@ -37,19 +54,35 @@ jobs:
 
   deploy:
     name: Publish GitHub Pages
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master' && success() && needs.build.result == 'success' && needs.build.outputs.styles_test_result == 'success'
     needs: build
+    concurrency:
+      group: clearvision-pages-${{ github.repository }}
+      queue: max
+      cancel-in-progress: false
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
+      - name: Checkout revision for freshness check
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
       - name: Download compiled site
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: clearvision-site
           path: public/
+      - name: Check publication freshness
+        id: freshness
+        run: |
+          rustc --edition=2021 .github/workflows/tools/pages_publish_freshness.rs -o "$RUNNER_TEMP/pages-publish-freshness"
+          "$RUNNER_TEMP/pages-publish-freshness"
       - name: Publish
-        uses: peaceiris/actions-gh-pages@v3
+        if: steps.freshness.outputs.current == 'true'
+        uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4.1.0
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: ./public
