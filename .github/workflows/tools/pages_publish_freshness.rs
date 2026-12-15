@@ -25,7 +25,7 @@ impl GitIsolation {
                 "clearvision-pages-freshness-{}-{serial}",
                 std::process::id()
             ));
-            let mut builder = fs::DirBuilder::new();
+            let builder = &mut fs::DirBuilder::new();
             #[cfg(unix)]
             {
                 use std::os::unix::fs::DirBuilderExt;
@@ -87,6 +87,15 @@ impl GitIsolation {
             .env("GIT_CONFIG_GLOBAL", &self.global_config)
             .env("GIT_TERMINAL_PROMPT", "0")
             .current_dir(&self.directory);
+        #[cfg(windows)]
+        {
+            // Git for Windows rejects canonicalized verbatim paths in this setting.
+            // Use Git's documented no-global-config value and keep DNS functional.
+            command.env("GIT_CONFIG_GLOBAL", "/dev/null");
+            if let Some(root) = env::var_os("SystemRoot") {
+                command.env("SystemRoot", root);
+            }
+        }
     }
 }
 
@@ -202,6 +211,30 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_git_starts_without_inheriting_user_configuration() {
+        let isolation = GitIsolation::create().expect("create isolated Git fixture");
+        let url = "https://fixture.invalid/project.git";
+        let mut command = Command::new("git");
+        command
+            .env("GIT_CONFIG_COUNT", "1")
+            .env("GIT_CONFIG_KEY_0", "url.https://other.invalid/.insteadOf")
+            .env("GIT_CONFIG_VALUE_0", "https://fixture.invalid/");
+        isolation.configure(&mut command);
+        // --get-url exercises ls-remote's configuration without contacting a host.
+        let result = command
+            .args(["ls-remote", "--get-url", url])
+            .output()
+            .expect("start Git for Windows");
+        assert!(result.status.success(), "Git rejected its configuration");
+        assert_eq!(String::from_utf8(result.stdout).unwrap().trim(), url);
+        let root = env::var_os("SystemRoot").expect("Windows system directory");
+        assert!(command.get_envs().any(|(key, value)| {
+            key.eq_ignore_ascii_case("SystemRoot") && value == Some(root.as_os_str())
+        }));
+    }
 
     #[cfg(unix)]
     fn synthetic_git_command(isolation: &GitIsolation) -> Command {

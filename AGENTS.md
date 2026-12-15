@@ -2,7 +2,7 @@
 
 ## Canonical policy and security
 
-Read the current canonical guidebook at [Toe-Tickling/GUIDEBOOK.md](https://github.com/Cucklord420/Toe-Tickling/blob/main/GUIDEBOOK.md) in full before substantive changes. Record the exact version and commit actually read. On 2026-11-29, the complete current guidebook was read at policy version 1.2.6, commit `36d7903e03a10add403b4073ccf9448f9ce46cc7`, blob `dbf6ed79807663774a75ac6f8e1ccb5cce0f11a0`. Refresh this checkpoint when the canonical branch advances.
+Read the current canonical guidebook at [Toe-Tickling/GUIDEBOOK.md](https://github.com/Cucklord420/Toe-Tickling/blob/main/GUIDEBOOK.md) in full before substantive changes. Record the exact version and commit actually read. On 12-14-2026, the complete guidebook was read at policy version 1.2.8, commit `8201f09a7a7057315bdfff8eb4cd672f444f83ab`, blob `8266fca033c75511ae6cda3658ad0da7f228cd58`. Refresh this checkpoint when the canonical branch advances.
 
 Security takes priority over features, speed, cost, convenience, migrations, and backlog closure. Preserve stricter repository-specific requirements. All new executable code, automation, validators, and tests must use Rust. Preserve existing non-Rust behavior until parity is verified and an authorized migration is complete. Inspect the repository and relevant tests before making changes. Preserve licenses, privacy, data, review requirements, and safe rollback.
 

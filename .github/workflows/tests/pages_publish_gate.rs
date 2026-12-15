@@ -3,9 +3,10 @@ const TEST_WORKFLOW: &str = include_str!("../test.yml");
 const FRESHNESS_SOURCE: &str = include_str!("../tools/pages_publish_freshness.rs");
 const GITLAB_WORKFLOW: &str = include_str!("../../../.gitlab-ci.yml");
 
-fn gitlab_job(name: &str) -> &'static str {
+fn gitlab_job(workflow: &str, name: &str) -> String {
+    let workflow = workflow.replace("\r\n", "\n");
     let marker = format!("\n{name}:\n");
-    let job = GITLAB_WORKFLOW
+    let job = workflow
         .split_once(&marker)
         .expect("GitLab must define the requested job")
         .1;
@@ -18,12 +19,21 @@ fn gitlab_job(name: &str) -> &'static str {
         })
         .find(|(_, line)| !line.starts_with(' ') && !line.trim().is_empty())
         .map_or(job.len(), |(offset, _)| offset);
-    &job[..end]
+    job[..end].to_owned()
+}
+
+#[test]
+fn gitlab_job_checks_preserve_rules_across_checkout_line_endings() {
+    let lf = GITLAB_WORKFLOW.replace("\r\n", "\n");
+    let crlf = lf.replace('\n', "\r\n");
+    for name in ["verify", "pages"] {
+        assert_eq!(gitlab_job(&lf, name), gitlab_job(&crlf, name));
+    }
 }
 
 #[test]
 fn gitlab_pages_requires_the_default_branch_for_every_pipeline_source() {
-    let pages = gitlab_job("pages");
+    let pages = gitlab_job(GITLAB_WORKFLOW, "pages");
     let rules = pages
         .split_once("  rules:\n")
         .expect("Pages must use an explicit default-branch rule")
@@ -39,8 +49,8 @@ fn gitlab_pages_requires_the_default_branch_for_every_pipeline_source() {
 
 #[test]
 fn gitlab_review_pipelines_validate_styles_without_publishing() {
-    let verify = gitlab_job("verify");
-    let pages = gitlab_job("pages");
+    let verify = gitlab_job(GITLAB_WORKFLOW, "verify");
+    let pages = gitlab_job(GITLAB_WORKFLOW, "pages");
 
     assert!(verify.contains("  stage: test\n"));
     assert!(verify.contains("  script: &verify_commands\n    - npm test\n    - npm run build\n"));
